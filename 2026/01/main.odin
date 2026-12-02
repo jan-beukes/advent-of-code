@@ -1,4 +1,4 @@
-package day01
+package main
 
 import "core:os"
 import "core:slice"
