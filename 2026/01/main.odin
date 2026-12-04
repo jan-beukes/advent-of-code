@@ -18,7 +18,6 @@ main :: proc() {
         id_numbers[id] += 1
     }
     entries, _ := slice.map_entries(id_numbers)
-    // we want biggest first
     slice.sort_by(entries, proc(a, b: Map_Entry) -> bool { return a.value < b.value })
 
     product_most := 1
