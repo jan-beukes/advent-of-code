@@ -12,88 +12,8 @@ Coord :: [2]int
 
 adjacent: map[int][dynamic]int
 
-// edge has <= 3 connections to non edges (actual edge will just have <= 3 edges)
-is_edge :: proc(id: int, edges: Set) -> bool {
-    if id in edges do return false
-    count := 0
-    for eid in adjacent[id] {
-        if eid not_in edges {
-            count += 1
-        }
-    }
-    return count <= 3
-}
-
-is_corner :: proc(id: int, edges: Set) -> bool {
-    if id in edges do return false
-    count := 0
-    for eid in adjacent[id] {
-        if eid not_in edges {
-            count += 1
-        }
-    }
-    return count <= 2
-}
-
-get_layer_indices :: proc(buf: []int, layer, n: int) -> []int {
-    end := n - 1 - layer
-    count := 0
-    for x := layer; x < n - layer; x += 1 {
-        buf[count] = layer*n + x
-        count += 1
-    }
-    for y := layer + 1; y < n - layer; y += 1 {
-        buf[count] = y*n + end
-        count += 1
-    }
-    for x := end - 1; x >= layer; x -= 1 {
-        buf[count] = end*n + x
-        count += 1
-    }
-    for y := end - 1; y > layer; y -= 1 {
-        buf[count] = y*n + layer
-        count += 1
-    }
-    return buf[:count]
-}
-
-next_edge_id :: proc(current, prev: int, edges: Set) -> int {
-    for id in adjacent[current] {
-        if id == prev do continue
-        if is_edge(id, edges) {
-            return id
-        }
-    }
-    return -1
-}
-
-fill_grid_layer :: proc(grid: []int, n, layer: int, edges: ^Set, start: ^int) {
-    current := start^
-
-    buf: [512]int
-    buf2: [512]int
-    filled: [dynamic; 512]int
-    indices := get_layer_indices(buf[:], layer, n)
-    prev_indices := get_layer_indices(buf[:], layer, n)
-    prev := current
-    for idx in indices {
-        grid[idx] = current
-        append(&filled, current)
-        next := next_edge_id(current, prev, edges^)
-        prev = current
-        current = next
-    }
-    for id in filled do edges[id] = {}
-
-    outer: for id in adjacent[start^] {
-        for eid in adjacent[id] {
-            if is_corner(eid, edges^) {
-                start^ = eid
-                break
-            }
-        }
-    }
-}
+is_edge :: proc(id: int) -> bool { return len(adjacent[id]) <= 3 }
+is_corner :: proc(id: int) -> bool { return len(adjacent[id]) == 2 }
 
 get_coords :: proc(grid: []int, n, id: int) -> Coord {
     for light, i in grid {
@@ -127,7 +47,6 @@ rotate :: proc(grid: []int, n: int) {
     for id, i in grid {
         col := i % n
         row := i / n
-
         new_col := n - 1 - row
         new_row := col
         rotated[new_row*n + new_col] = id
@@ -153,8 +72,8 @@ correct_orientation :: proc(grid: []int, n: int, correct_diffs: [3]Coord) {
     diffs := get_diffs(coords)
     if diffs == correct_diffs do return
 
-    // rotations and transposes
     grid_copy := slice.clone(grid)
+    // try all rotations and a possible transpose after
     for rotations in 0..=3 {
         for _ in 0..<rotations {
             rotate(grid, n)
@@ -162,7 +81,6 @@ correct_orientation :: proc(grid: []int, n: int, correct_diffs: [3]Coord) {
         coords = { get_coords(grid, n, 1), get_coords(grid, n, 2), get_coords(grid, n, 3) }
         diffs = get_diffs(coords)
         if diffs != correct_diffs {
-            fmt.println(rotations, diffs, correct_diffs)
             transpose(grid, n)
             coords = { get_coords(grid, n, 1), get_coords(grid, n, 2), get_coords(grid, n, 3) }
             diffs = get_diffs(coords)
@@ -172,15 +90,15 @@ correct_orientation :: proc(grid: []int, n: int, correct_diffs: [3]Coord) {
         }
         copy(grid, grid_copy)
     }
-    if diffs != correct_diffs {
-        fmt.println("NOOOOOOOOOO")
-    }
+
+    assert(diffs == correct_diffs)
 }
 
 main :: proc() {
     data, _ := os.read_entire_file(os.stdin, context.allocator)
     content := string(data)
 
+    // Parse the graph
     for line in strings.split_lines_iterator(&content) {
         idx := strings.index(line, "-")
         light_id, _ := strconv.parse_int(line[:idx])
@@ -198,25 +116,46 @@ main :: proc() {
         }
     }
 
-
-    light_count := len(adjacent)
-    n := int(math.sqrt(f64(light_count)))
+    n := int(math.sqrt(f64(len(adjacent))))
     grid := make([]int, n*n)
 
-    edges: Set
-    start: int
+    // Get a corner to start with
+    current: int
     for id in adjacent {
-        if is_corner(id, edges) {
-            start = id
+        if is_corner(id) {
+            current = id
             break
         }
     }
-    for layer in 0..=n/2 {
-        fill_grid_layer(grid, n, layer, &edges, &start)
+
+    visited: Set
+    // Fill first row
+    for i in 0..<n {
+        grid[i] = current
+        visited[current] = {}
+        for id in adjacent[current] {
+            if is_edge(id) && id not_in visited {
+                current = id
+                break
+            }
+        }
+    }
+
+    // Fill row by row by taking light above current that has not been visited
+    for row in 1..<n {
+        for col in 0..<n {
+            prev_row_id := grid[(row-1)*n + col]
+            for id in adjacent[prev_row_id] {
+                if id not_in visited {
+                    grid[row*n + col] = id
+                    visited[id] = {}
+                    break
+                }
+            }
+        }
     } 
 
     fmt.println("Part 1:", grid[(n/2)*n + n/2])
-    print_grid(grid, n)
     correct_coords := [?]Coord{ Coord{ 47, 30 }, Coord{ 29, 59 }, Coord{ 56, 35 }}
     correct_diffs := get_diffs(correct_coords)
     correct_orientation(grid, n, correct_diffs)
